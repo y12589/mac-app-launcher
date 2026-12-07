@@ -320,6 +320,7 @@ const SCHEMA_VERSION = 4; // 配置结构版本：4 = 安全迁移、应用关�
 
 // 关于页内置更新日志（发版时同步精简版，完整版见 GitHub CHANGELOG）
 const ABOUT_CHANGELOG = [
+  { version: "1.34.0", changes: ["首页新增创作者工作台面板，深色宇宙风","聚合内容生产、内容优化、灵感库与社群入口，点击直达对应工具","面板四栏自适应，窄屏自动折为 2 栏 / 1 栏"] },
   { version: "1.30.0", changes: ["首页重构：顶部仅显示最多 8 个常用应用，算力福利卡册成为首页主体", "首页搜索同时匹配应用与福利卡片", "移除应用笔记、关联知识、反向链接与应用资料 Bases 入口；不删除既有笔记文件及 notePath 历史字段", "不新增或删除持久化字段，保留旧首页布局配置与全部领取记录", "打开客户端/网页仍不自动打卡，领取必须人工确认"] },
   { version: "1.29.0", changes: ["安全迁移：备份失败时中止，不推进 schemaVersion；保留未知设置与全部历史字段", "应用资源回填：仅对原始数据缺少 bundleId 的本地应用读取 Info.plist；appMatch 唯一匹配时回填稳定 appId", "领取记录合并：合并 computeClaimRecords 与旧 computeCheckins，按 once / monthly / daily 周期去重并回填缺失快照", "孤儿领取记录保留在原始数据中但不计入统计；删除自定义应用时保留福利卡片原 appId", "系统应用路径含 /System/ 时不提供应用官网入口，网页应用统计与公开 API 排除系统应用", "应用重扫优先保留用户已有 bundleId、websiteUrl、pinnedOrder、hotkey、notePath、launchMode、category 等资料"] },
   { version: "1.28.0", changes: ["统一应用资源：应用资料新增官方网站入口并支持纯网页应用，首页启动与福利卡册共享同一应用记录", "Smart 启动：优先打开本地客户端，客户端缺失或启动失败时回退到网页；支持主动切换网页", "领取记录升级为独立周期记录，保存领取时估值快照，修改卡片估值不再改写历史累计价值", "福利卡片增加有效期与启停状态；统计只计入当前有效且可领取的福利", "修复旧版 computeSchema 不匹配时可能重置自定义卡片的问题；迁移旧领取记录并保留历史", "应用重扫时尽量保留原应用 ID，减少福利关联、场景和文件规则失效"] },
@@ -2759,10 +2760,86 @@ class MacAppLauncherView extends ItemView {
     if (this.detailAppId) this.renderDetailPanel(body);
   }
 
+  // 创作者工作台：对标「宇宙第一工作台 Creator OS」，把内容生产、优化与灵感库入口聚合到首页
+  renderCreatorWorkbench(body) {
+    const site = "https://yuzoudiyigongzuotai.cn";
+    const groups = [
+      {
+        title: "内容生产",
+        icon: "🛠",
+        tools: [
+          { title: "贴图号", desc: "把想法做成一组图", icon: "🧩", url: `${site}/tie-tu` },
+          { title: "爆文转贴图", desc: "文章转成贴图内容", icon: "📄", url: `${site}/article-visual` },
+          { title: "一键生图", desc: "提示词直接出一张图", icon: "🖼", url: `${site}/one-click-image` }
+        ]
+      },
+      {
+        title: "内容优化",
+        icon: "✨",
+        tools: [
+          { title: "一键去AI", desc: "去掉 AI 味，更像人写", icon: "🪄", url: `${site}/remove-ai-flavor` },
+          { title: "爆款贴图复刻", desc: "拆解参考图做成自己的", icon: "🔁", url: `${site}/viral-remix` }
+        ]
+      },
+      {
+        title: "灵感库",
+        icon: "💡",
+        tools: [
+          { title: "低粉爆文", desc: "小号跑出来的爆款", icon: "📈", url: `${site}/lowfans` },
+          { title: "低粉爆图", desc: "低粉爆图样本库", icon: "🧷", url: `${site}/image-board` },
+          { title: "选题灵感库", desc: "按赛道找选题", icon: "🗂", url: `${site}/topic-library` },
+          { title: "热点广场", desc: "免费 · 实时找灵感", icon: "🔥", url: `${site}/hotspots` }
+        ]
+      },
+      {
+        title: "社群",
+        icon: "🪐",
+        tools: [
+          { title: "核心股东群", desc: "新功能优先体验", icon: "👥", url: site }
+        ]
+      }
+    ];
+
+    const panel = body.createDiv({ cls: "mal-cw" });
+    const head = panel.createDiv({ cls: "mal-cw-head" });
+    const brand = head.createDiv({ cls: "mal-cw-brand" });
+    brand.createDiv({ cls: "mal-cw-logo", text: "🌌" });
+    const meta = brand.createDiv({ cls: "mal-cw-meta" });
+    meta.createDiv({ cls: "mal-cw-eyebrow", text: "CREATOR OS" });
+    meta.createDiv({ cls: "mal-cw-title", text: "创作者工作台" });
+    meta.createDiv({ cls: "mal-cw-tagline", text: "你的想法，不必止于想想" });
+    const cta = head.createEl("button", { cls: "mal-cw-cta", text: "从一个想法开始 ↗" });
+    cta.addEventListener("click", () => openExternalUrl(`${site}/tie-tu`));
+
+    const grid = panel.createDiv({ cls: "mal-cw-groups" });
+    for (const group of groups) {
+      const col = grid.createDiv({ cls: "mal-cw-group" });
+      const groupTitle = col.createDiv({ cls: "mal-cw-group-title" });
+      groupTitle.createSpan({ cls: "mal-cw-group-icon", text: group.icon });
+      groupTitle.createSpan({ text: group.title });
+      const list = col.createDiv({ cls: "mal-cw-tools" });
+      for (const tool of group.tools) {
+        const card = list.createDiv({ cls: "mal-cw-tool" });
+        card.createDiv({ cls: "mal-cw-tool-icon", text: tool.icon });
+        const text = card.createDiv({ cls: "mal-cw-tool-text" });
+        text.createDiv({ cls: "mal-cw-tool-title", text: tool.title });
+        text.createDiv({ cls: "mal-cw-tool-desc", text: tool.desc });
+        card.setAttribute("title", `${tool.title} · ${tool.url}`);
+        card.addEventListener("click", () => openExternalUrl(tool.url));
+      }
+    }
+
+    const foot = panel.createDiv({ cls: "mal-cw-foot" });
+    foot.createSpan({ cls: "mal-cw-foot-note", text: "对标 · 宇宙第一工作台 Creator OS" });
+    const link = foot.createSpan({ cls: "mal-cw-foot-link", text: "打开官网 ↗" });
+    link.addEventListener("click", () => openExternalUrl(site));
+  }
+
   // 传统顺序排列（搜索状态、或关闭自由布局时使用）
   renderClassicHome(body, selected, filteredSearch, term) {
     // 无搜索词：三栏工作区 + 下方完整卡册（与三栏等宽）
     if (!term) {
+      this.renderCreatorWorkbench(body);
       this.renderDashboard(body, selected);
       this.renderAlbum(body, "");
       return;
@@ -2801,6 +2878,7 @@ class MacAppLauncherView extends ItemView {
   // autoHeight：模块高度按内容实际高度贴合，不留空白
   buildHomeModules(selected, filteredSearch) {
     const defs = [];
+    defs.push({ id: "creator", w: 12, h: 8, autoHeight: true, render: target => this.renderCreatorWorkbench(target) });
     if (this.plugin.settings.showActivityCalendar !== false) {
       defs.push({ id: "dashboard", w: 12, h: 6, autoHeight: true, render: target => this.renderDashboard(target, selected) });
     }

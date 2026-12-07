@@ -703,3 +703,34 @@ body.mal-resizing *{cursor:nwse-resize !important}
 .mal-guide-item:last-child{border-bottom:0}
 .mal-guide-title{font-size:12.5px;font-weight:600;color:var(--text-normal)}
 .mal-guide-desc{margin-top:3px;font-size:11.5px;line-height:1.55;color:var(--text-muted)}
+
+/* ===== 创作者工作台：深色宇宙风，对标宇宙第一工作台 Creator OS ===== */
+.mal-cw{position:relative;max-width:1060px;margin:0 auto 16px;padding:16px 18px;border-radius:18px;overflow:hidden;color:#e8e9ff;background:radial-gradient(120% 140% at 8% 0%,#2b1f6b 0%,#141433 44%,#0a0a1c 100%);border:1px solid rgba(130,120,255,.28);box-shadow:0 10px 30px rgba(16,12,50,.28)}
+.mal-cw::after{content:"";position:absolute;right:-60px;bottom:-90px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(110,200,255,.28),transparent 70%);pointer-events:none}
+.mal-cw-head{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.mal-cw-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.mal-cw-logo{width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;background:linear-gradient(135deg,rgba(122,110,255,.35),rgba(80,200,255,.18));border:1px solid rgba(150,140,255,.35)}
+.mal-cw-meta{min-width:0}
+.mal-cw-eyebrow{font-size:10px;font-weight:600;letter-spacing:.16em;color:#8f91ff}
+.mal-cw-title{font-size:19px;font-weight:700;line-height:1.25;color:#f2f2ff}
+.mal-cw-tagline{margin-top:2px;font-size:11px;color:rgba(230,232,255,.6)}
+.mal-cw-cta{flex:0 0 auto;cursor:pointer;border:0;border-radius:999px;padding:8px 16px;font-size:12px;font-weight:600;color:#0b0b20;background:linear-gradient(135deg,#9d8bff,#63d9ff);box-shadow:0 6px 18px rgba(110,110,255,.35)}
+.mal-cw-cta:hover{filter:brightness(1.08)}
+.mal-cw-groups{position:relative;z-index:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.mal-cw-group{min-width:0}
+.mal-cw-group-title{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.04em;color:rgba(226,228,255,.72)}
+.mal-cw-group-icon{font-size:12px}
+.mal-cw-tools{display:flex;flex-direction:column;gap:8px}
+.mal-cw-tool{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:11px;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);transition:transform 120ms ease,background 120ms ease,border-color 120ms ease}
+.mal-cw-tool:hover{transform:translateY(-1px);background:rgba(255,255,255,.1);border-color:rgba(140,180,255,.45)}
+.mal-cw-tool-icon{width:26px;height:26px;flex:0 0 auto;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:14px;background:rgba(140,150,255,.16)}
+.mal-cw-tool-text{min-width:0}
+.mal-cw-tool-title{font-size:12.5px;font-weight:600;line-height:1.3;color:#f4f4ff}
+.mal-cw-tool-desc{font-size:10.5px;line-height:1.35;color:rgba(226,228,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mal-cw-foot{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);font-size:10.5px;color:rgba(226,228,255,.5)}
+.mal-cw-foot-link{cursor:pointer;color:#9ad9ff}
+.mal-cw-foot-link:hover{text-decoration:underline}
+.mal-mod[data-module="creator"]>.mal-mod-content{padding:8px 44px 8px 10px}
+.mal-mod[data-module="creator"] .mal-cw{max-width:none;margin-bottom:0}
+@media(max-width:1000px){.mal-cw-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.mal-cw{padding:14px 14px}.mal-cw-head{flex-wrap:wrap}.mal-cw-groups{grid-template-columns:1fr}.mal-mod[data-module="creator"]>.mal-mod-content{padding:8px 30px 8px 8px}}
