@@ -316,10 +316,12 @@ function isComputeCardInValidity(card, todayKey = dateKey(new Date())) {
 }
 
 const VIEW_TYPE = "mac-app-launcher-view";
+const CREATOR_VIEW_TYPE = "mac-app-launcher-creator-view";
 const SCHEMA_VERSION = 4; // 配置结构版本：4 = 安全迁移、应用关联回填与周期领取记录合并
 
 // 关于页内置更新日志（发版时同步精简版，完整版见 GitHub CHANGELOG）
 const ABOUT_CHANGELOG = [
+  { version: "1.35.0", changes: ["新增「创作者工作台」独立标签页：左导航 + 编辑区", "接入 OpenAI 兼容接口，AI 去味 / 标题优化 / 平台适配 / 质量复核真实执行", "改写历史本地保留最近 20 条，可载入与删除", "API Key 只存本机本地存储，不写入 data.json"] },
   { version: "1.34.0", changes: ["首页新增创作者工作台面板，深色宇宙风","聚合内容生产、内容优化、灵感库与社群入口，点击直达对应工具","面板四栏自适应，窄屏自动折为 2 栏 / 1 栏"] },
   { version: "1.30.0", changes: ["首页重构：顶部仅显示最多 8 个常用应用，算力福利卡册成为首页主体", "首页搜索同时匹配应用与福利卡片", "移除应用笔记、关联知识、反向链接与应用资料 Bases 入口；不删除既有笔记文件及 notePath 历史字段", "不新增或删除持久化字段，保留旧首页布局配置与全部领取记录", "打开客户端/网页仍不自动打卡，领取必须人工确认"] },
   { version: "1.29.0", changes: ["安全迁移：备份失败时中止，不推进 schemaVersion；保留未知设置与全部历史字段", "应用资源回填：仅对原始数据缺少 bundleId 的本地应用读取 Info.plist；appMatch 唯一匹配时回填稳定 appId", "领取记录合并：合并 computeClaimRecords 与旧 computeCheckins，按 once / monthly / daily 周期去重并回填缺失快照", "孤儿领取记录保留在原始数据中但不计入统计；删除自定义应用时保留福利卡片原 appId", "系统应用路径含 /System/ 时不提供应用官网入口，网页应用统计与公开 API 排除系统应用", "应用重扫优先保留用户已有 bundleId、websiteUrl、pinnedOrder、hotkey、notePath、launchMode、category 等资料"] },
@@ -2808,7 +2810,10 @@ class MacAppLauncherView extends ItemView {
     meta.createDiv({ cls: "mal-cw-eyebrow", text: "CREATOR OS" });
     meta.createDiv({ cls: "mal-cw-title", text: "创作者工作台" });
     meta.createDiv({ cls: "mal-cw-tagline", text: "你的想法，不必止于想想" });
-    const cta = head.createEl("button", { cls: "mal-cw-cta", text: "从一个想法开始 ↗" });
+    const actions = head.createDiv({ cls: "mal-cw-actions" });
+    const openBtn = actions.createEl("button", { cls: "mal-cw-cta mal-cw-cta-ghost", text: "打开工作台" });
+    openBtn.addEventListener("click", () => this.plugin.activateCreatorView());
+    const cta = actions.createEl("button", { cls: "mal-cw-cta", text: "从一个想法开始 ↗" });
     cta.addEventListener("click", () => openExternalUrl(`${site}/tie-tu`));
 
     const grid = panel.createDiv({ cls: "mal-cw-groups" });
@@ -3974,6 +3979,392 @@ class MacAppLauncherView extends ItemView {
   }
 }
 
+// ---- 创作者工作台：对标 Creator Editing OS，调用 OpenAI 兼容接口做真实改写 ----
+const CREATOR_NAV = [
+  { id: "home", label: "工作概览", icon: "▦" },
+  { id: "polish", label: "AI 去味", icon: "✳" },
+  { id: "title", label: "标题优化", icon: "T" },
+  { id: "platform", label: "平台适配", icon: "▤" },
+  { id: "review", label: "质量复核", icon: "◎" },
+  { id: "history", label: "历史版本", icon: "◷" }
+];
+
+const CREATOR_META = {
+  home: { crumb: "CREATOR OS / WORKSPACE", title: "把想法做成作品。", sub: "先选一个工具：去味、标题、平台适配、质量复核。" },
+  polish: { crumb: "CREATOR OS / EDITOR / 01", title: "让文章更自然，但不改动事实。", sub: "从机械化表达，到有语感、有内容、有作者风格的中文文章。", input: "01 / 原文输入", hint: "粘贴文章正文，模型按原文判断需要修改的地方。", run: "开始去味改写", out: "02 / 改写结果" },
+  title: { crumb: "CREATOR OS / EDITOR / 02", title: "标题先立住，内容才有机会。", sub: "同一篇稿子，给出 10 个不同角度的标题。", input: "01 / 文章正文", hint: "粘贴全文，标题会按内容与平台习惯生成。", run: "生成 10 个标题", out: "02 / 候选标题" },
+  platform: { crumb: "CREATOR OS / EDITOR / 03", title: "一篇稿子，适配不同平台。", sub: "小红书、公众号、贴图号，各写各的节奏。", input: "01 / 原文输入", hint: "先选目标平台，再粘贴要改写的正文。", run: "开始平台适配", out: "02 / 平台版本" },
+  review: { crumb: "CREATOR OS / EDITOR / 04", title: "发之前，先过一遍质量。", sub: "查 AI 味、句子长度、空话、事实与数字。", input: "01 / 待检文本", hint: "粘贴即将发布的文字，按五个维度给结论。", run: "开始质量复核", out: "02 / 复核结论" }
+};
+
+const CREATOR_PLATFORMS = ["小红书", "公众号", "贴图号"];
+const CREATOR_SAMPLE = "不少企业开始关注数字化转型。数字化转型并不只是引入新系统，还涉及组织协作、业务流程和员工使用习惯。企业需要结合自身情况安排投入，不能只看技术本身。";
+
+const CREATOR_SYSTEM = {
+  polish: "你是资深中文编辑，负责把机械化的 AI 文风改写成自然、有语感、像真人写作的中文。\n硬性规则：\n1. 不改事实、不改数字、不改专有名词，不新增原文没有的信息；\n2. 保留作者原有观点与语气，不磨平个性；\n3. 去掉 AI 高频词与套话：此外、值得注意的是、综上所述、总而言之、赋能、底层逻辑、闭环、抓手、不仅仅是……更是……、让我们、在当今时代等；\n4. 拆长句，长短句交错；少用排比和破折号，避免段段结构雷同；\n5. 只输出改写后的正文，不要解释、不要加标题、不要加引号、不要输出任何说明。",
+  title: "你是中文内容平台的标题编辑。基于用户提供的文章，产出 10 个标题。\n要求：\n1. 覆盖不同角度：悬念、数字、对比、痛点、反常识、身份代入；\n2. 每条不超过 24 个汉字，不夸大、不承诺收益、不编造事实；\n3. 每行一个，行首用 1-10 编号；\n4. 只输出标题列表，不要解释。",
+  review: "你是内容质检编辑。检查用户给的文字，从五个维度给结论：AI 味套话、句子长度、空话与重复、事实与数字一致性、平台适配风险。\n要求：\n1. 输出 4-6 条，每条一行，格式「维度：结论」，必要时引用原句片段；\n2. 最后单独一行给出「建议：保留 / 轻改 / 重写」；\n3. 不要改写全文，不要输出多余说明。",
+  platform: "你是多平台内容编辑，把用户给的原文改写成目标平台版本，事实、数字、专有名词必须与原文一致。\n小红书：口语化、短句、分点，少量 emoji，600 字以内，结尾给 3-5 个话题标签。\n公众号：保留小标题结构，开头两句抓人，段落短，结尾留一句余味。\n贴图号：拆成 6-9 条短句，每条不超过 24 字，按阅读节奏排列。\n只输出改写后的正文，不要解释。"
+};
+// API Key 只写 Obsidian 本地存储，不进 data.json，避免随仓库外泄
+function creatorGetKey(plugin) {
+  try {
+    const value = plugin.app.loadLocalStorage("mac-app-launcher-creator-key");
+    return typeof value === "string" ? value : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+function creatorSetKey(plugin, value) {
+  try {
+    plugin.app.saveLocalStorage("mac-app-launcher-creator-key", String(value || ""));
+  } catch (error) {
+    console.warn("[Mac App Launcher] Save creator API key failed", error);
+  }
+}
+
+// 调用 OpenAI 兼容接口：/chat/completions，只取第一条回复
+async function creatorChat(plugin, messages, options = {}) {
+  const api = plugin.settings.creatorApi || {};
+  const base = String(api.baseUrl || "").trim().replace(/\/+$/, "");
+  const key = creatorGetKey(plugin).trim();
+  const model = String(api.model || "").trim();
+  if (!base || !key || !model) throw new Error("请先在「设置」里填写接口地址、API Key 和模型");
+  const res = await requestUrl({
+    url: `${base}/chat/completions`,
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      temperature: typeof options.temperature === "number" ? options.temperature : 0.7,
+      messages
+    }),
+    throw: false
+  });
+  if (res.status < 200 || res.status >= 300) {
+    let detail = "";
+    try { detail = res.json?.error?.message || res.json?.message || ""; } catch (_) { detail = ""; }
+    throw new Error(`接口返回 ${res.status}${detail ? `：${detail}` : ""}`);
+  }
+  const data = res.json || {};
+  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!text) throw new Error("接口没有返回内容");
+  return String(text).trim();
+}
+
+class CreatorWorkbenchView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.mode = "polish";
+    this.input = "";
+    this.results = {};
+    this.platform = CREATOR_PLATFORMS[0];
+    this.busy = false;
+    this.error = "";
+  }
+
+  getViewType() { return CREATOR_VIEW_TYPE; }
+
+  getDisplayText() { return "创作者工作台"; }
+
+  getIcon() { return "sparkles"; }
+
+  async onOpen() { this.render(); }
+
+  render() {
+    const root = this.containerEl.children[1];
+    root.empty();
+    root.addClass("mal-cos-root");
+    const shell = root.createDiv({ cls: "mal-cos-shell" });
+    this.renderNav(shell);
+    const main = shell.createDiv({ cls: "mal-cos-main" });
+    this.renderHead(main);
+    if (this.mode === "home") this.renderHome(main);
+    else if (this.mode === "history") this.renderHistory(main);
+    else if (this.mode === "settings") this.renderSettings(main);
+    else this.renderEditor(main);
+  }
+  renderNav(shell) {
+    const side = shell.createDiv({ cls: "mal-cos-side" });
+    side.createDiv({ cls: "mal-cos-side-label", text: "WORKSPACE" });
+    const go = id => { this.mode = id; this.error = ""; this.render(); };
+    for (const item of CREATOR_NAV) {
+      const row = side.createDiv({ cls: "mal-cos-nav" });
+      if (this.mode === item.id) row.addClass("is-active");
+      row.createSpan({ cls: "mal-cos-nav-icon", text: item.icon });
+      row.createSpan({ cls: "mal-cos-nav-label", text: item.label });
+      row.addEventListener("click", () => go(item.id));
+    }
+    const setup = side.createDiv({ cls: "mal-cos-nav mal-cos-nav-setup" });
+    if (this.mode === "settings") setup.addClass("is-active");
+    setup.createSpan({ cls: "mal-cos-nav-icon", text: "⚙" });
+    setup.createSpan({ cls: "mal-cos-nav-label", text: "设置" });
+    setup.addEventListener("click", () => go("settings"));
+
+    const foot = side.createDiv({ cls: "mal-cos-side-foot" });
+    const guard = foot.createDiv({ cls: "mal-cos-guard" });
+    const top = guard.createDiv({ cls: "mal-cos-guard-top" });
+    top.createSpan({ cls: "mal-cos-guard-icon", text: "✓" });
+    top.createSpan({ cls: "mal-cos-guard-badge", text: "已启用" });
+    guard.createDiv({ cls: "mal-cos-guard-title", text: "事实保护" });
+    guard.createDiv({ cls: "mal-cos-guard-desc", text: "默认严格保真，不改数字与专有名词" });
+  }
+
+  renderHead(main) {
+    const meta = CREATOR_META[this.mode] || CREATOR_META.home;
+    const head = main.createDiv({ cls: "mal-cos-head" });
+    const left = head.createDiv({ cls: "mal-cos-head-left" });
+    left.createDiv({ cls: "mal-cos-crumb", text: meta.crumb });
+    left.createEl("h2", { cls: "mal-cos-h2", text: meta.title });
+    left.createEl("p", { cls: "mal-cos-sub", text: meta.sub });
+    head.createDiv({ cls: "mal-cos-version", text: `VERSION ${this.plugin.manifest.version}` });
+  }
+  renderHome(main) {
+    const grid = main.createDiv({ cls: "mal-cos-principles" });
+    const cards = [
+      { icon: "✳", title: "AI 去味", desc: "四阶段改写，保留事实", go: "polish" },
+      { icon: "T", title: "标题优化", desc: "10 个角度各来一条", go: "title" },
+      { icon: "▤", title: "平台适配", desc: "小红书 / 公众号 / 贴图号", go: "platform" },
+      { icon: "◎", title: "质量复核", desc: "发布前过一遍", go: "review" }
+    ];
+    for (const card of cards) {
+      const box = grid.createDiv({ cls: "mal-cos-principle mal-cos-entry" });
+      box.createDiv({ cls: "mal-cos-principle-icon", text: card.icon });
+      box.createDiv({ cls: "mal-cos-principle-title", text: card.title });
+      box.createDiv({ cls: "mal-cos-principle-desc", text: card.desc });
+      box.addEventListener("click", () => { this.mode = card.go; this.render(); });
+    }
+    const history = this.plugin.settings.creatorHistory || [];
+    const card = main.createDiv({ cls: "mal-cos-card" });
+    const head = card.createDiv({ cls: "mal-cos-card-head" });
+    head.createSpan({ cls: "mal-cos-card-label", text: "最近改写" });
+    head.createSpan({ cls: "mal-cos-pill", text: `${history.length} 条` });
+    if (!history.length) {
+      card.createDiv({ cls: "mal-cos-empty", text: "还没有记录。先用「AI 去味」改写一篇试试。" });
+      return;
+    }
+    for (const item of history.slice(0, 3)) {
+      const row = card.createDiv({ cls: "mal-cos-hist-row" });
+      row.createDiv({ cls: "mal-cos-hist-title", text: (item.output || "").slice(0, 60) || "（空）" });
+      row.createDiv({ cls: "mal-cos-hist-meta", text: `${this.toolLabel(item.tool)} · ${item.createdAt}` });
+    }
+  }
+  renderEditor(main) {
+    const meta = CREATOR_META[this.mode];
+    if (this.mode === "polish") {
+      const grid = main.createDiv({ cls: "mal-cos-principles" });
+      const items = [
+        { icon: "◇", title: "四阶段", desc: "输入 · 改写 · 校对 · 定稿" },
+        { icon: "✓", title: "事实优先", desc: "原文信息保护" },
+        { icon: "✎", title: "风格保留", desc: "不磨平作者个性" }
+      ];
+      for (const item of items) {
+        const box = grid.createDiv({ cls: "mal-cos-principle" });
+        box.createDiv({ cls: "mal-cos-principle-icon", text: item.icon });
+        box.createDiv({ cls: "mal-cos-principle-title", text: item.title });
+        box.createDiv({ cls: "mal-cos-principle-desc", text: item.desc });
+      }
+    }
+    if (this.mode === "platform") {
+      const chips = main.createDiv({ cls: "mal-cos-chips" });
+      chips.createSpan({ cls: "mal-cos-chips-label", text: "目标平台" });
+      for (const name of CREATOR_PLATFORMS) {
+        const chip = chips.createSpan({ cls: "mal-cos-chip", text: name });
+        if (name === this.platform) chip.addClass("is-active");
+        chip.addEventListener("click", () => { this.platform = name; this.render(); });
+      }
+    }
+    const inputCard = main.createDiv({ cls: "mal-cos-card" });
+    const head = inputCard.createDiv({ cls: "mal-cos-card-head" });
+    head.createSpan({ cls: "mal-cos-card-label", text: meta.input });
+    head.createSpan({ cls: "mal-cos-pill", text: "编辑工作区" });
+    inputCard.createDiv({ cls: "mal-cos-hint", text: meta.hint });
+    const ta = inputCard.createEl("textarea", { cls: "mal-cos-textarea" });
+    ta.value = this.input;
+    ta.setAttribute("placeholder", "把要处理的文字粘贴到这里…");
+    const foot = inputCard.createDiv({ cls: "mal-cos-count-row" });
+    const count = foot.createSpan({ cls: "mal-cos-count", text: `${this.input.length} 字符 · 本地编辑区` });
+    const countTools = foot.createDiv({ cls: "mal-cos-count-tools" });
+    const sample = countTools.createSpan({ cls: "mal-cos-link", text: "示例文章" });
+    const clear = countTools.createSpan({ cls: "mal-cos-link", text: "清空" });
+    ta.addEventListener("input", () => { this.input = ta.value; count.setText(`${ta.value.length} 字符 · 本地编辑区`); });
+    sample.addEventListener("click", () => { this.input = CREATOR_SAMPLE; this.render(); });
+    clear.addEventListener("click", () => { this.input = ""; this.render(); });
+
+    const actions = main.createDiv({ cls: "mal-cos-actions" });
+    const runBtn = actions.createEl("button", { cls: "mal-cos-run", text: this.busy ? "处理中…" : meta.run });
+    if (this.busy) runBtn.setAttribute("disabled", "true");
+    runBtn.addEventListener("click", () => this.run());
+    const model = (this.plugin.settings.creatorApi || {}).model;
+    actions.createSpan({ cls: "mal-cos-actions-note", text: creatorGetKey(this.plugin) ? `已连接 · ${model || "默认模型"}` : "未配置 API · 点左下角「设置」" });
+    this.renderResult(main, meta);
+  }
+  renderResult(main, meta) {
+    const card = main.createDiv({ cls: "mal-cos-card mal-cos-out" });
+    const head = card.createDiv({ cls: "mal-cos-card-head" });
+    head.createSpan({ cls: "mal-cos-card-label", text: meta.out });
+    const copy = head.createSpan({ cls: "mal-cos-pill mal-cos-copy", text: "复制结果" });
+    copy.addEventListener("click", async () => {
+      const text = this.results[this.mode] || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        new Notice("已复制");
+      } catch (_) {
+        new Notice("复制失败");
+      }
+    });
+    if (this.busy) {
+      card.createDiv({ cls: "mal-cos-busy", text: "正在生成，请稍候…" });
+      return;
+    }
+    if (this.error) {
+      card.createDiv({ cls: "mal-cos-error", text: this.error });
+      return;
+    }
+    const text = this.results[this.mode] || "";
+    if (!text) {
+      card.createDiv({ cls: "mal-cos-empty", text: "处理结果会显示在这里。" });
+      return;
+    }
+    card.createDiv({ cls: "mal-cos-out-body", text });
+    const foot = card.createDiv({ cls: "mal-cos-out-foot" });
+    foot.createSpan({ cls: "mal-cos-count", text: `${text.length} 字符` });
+    const use = foot.createSpan({ cls: "mal-cos-link", text: "送去质量复核" });
+    use.addEventListener("click", () => {
+      this.input = text;
+      this.mode = "review";
+      this.error = "";
+      this.render();
+    });
+  }
+  toolLabel(id) {
+    const found = CREATOR_NAV.find(item => item.id === id);
+    return found ? found.label : "改写";
+  }
+
+  async run() {
+    if (this.busy) return;
+    const text = this.input.trim();
+    if (!text) {
+      new Notice("先粘贴要处理的原文");
+      return;
+    }
+    if (!creatorGetKey(this.plugin)) {
+      this.mode = "settings";
+      this.error = "还没有配置 API Key，先在这里填好接口地址、Key 和模型。";
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.error = "";
+    this.render();
+    const system = this.mode === "platform"
+      ? `${CREATOR_SYSTEM.platform}\n本次目标平台：${this.platform}。`
+      : CREATOR_SYSTEM[this.mode];
+    try {
+      const out = await creatorChat(this.plugin, [
+        { role: "system", content: system },
+        { role: "user", content: text }
+      ], { temperature: this.mode === "polish" ? 0.8 : 0.5 });
+      this.results[this.mode] = out;
+      await this.pushHistory(this.mode, text, out);
+    } catch (error) {
+      this.error = String(error && error.message ? error.message : error);
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+  async pushHistory(tool, input, output) {
+    const list = Array.isArray(this.plugin.settings.creatorHistory) ? this.plugin.settings.creatorHistory : [];
+    const now = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    list.unshift({
+      id: crypto.randomBytes(6).toString("hex"),
+      tool: String(tool || "polish"),
+      input: String(input || "").slice(0, 4000),
+      output: String(output || "").slice(0, 4000),
+      createdAt: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+    });
+    this.plugin.settings.creatorHistory = list.slice(0, 20);
+    await this.plugin.saveSettings();
+  }
+
+  renderHistory(main) {
+    const list = this.plugin.settings.creatorHistory || [];
+    const card = main.createDiv({ cls: "mal-cos-card" });
+    const head = card.createDiv({ cls: "mal-cos-card-head" });
+    head.createSpan({ cls: "mal-cos-card-label", text: "历史版本" });
+    head.createSpan({ cls: "mal-cos-pill", text: `${list.length} / 20` });
+    if (!list.length) {
+      card.createDiv({ cls: "mal-cos-empty", text: "还没有改写记录。" });
+      return;
+    }
+    for (const item of list) {
+      const row = card.createDiv({ cls: "mal-cos-hist" });
+      const info = row.createDiv({ cls: "mal-cos-hist-info" });
+      info.createDiv({ cls: "mal-cos-hist-title", text: (item.output || "").slice(0, 80) || "（空）" });
+      info.createDiv({ cls: "mal-cos-hist-meta", text: `${this.toolLabel(item.tool)} · ${item.createdAt}` });
+      const load = row.createSpan({ cls: "mal-cos-link", text: "载入" });
+      load.addEventListener("click", () => {
+        this.input = item.input || "";
+        this.mode = CREATOR_META[item.tool] ? item.tool : "polish";
+        this.results[this.mode] = item.output || "";
+        this.render();
+      });
+      const del = row.createSpan({ cls: "mal-cos-link mal-danger-text", text: "删除" });
+      del.addEventListener("click", async () => {
+        this.plugin.settings.creatorHistory = (this.plugin.settings.creatorHistory || []).filter(h => h.id !== item.id);
+        await this.plugin.saveSettings();
+        this.render();
+      });
+    }
+  }
+  renderSettings(main) {
+    const api = this.plugin.settings.creatorApi || (this.plugin.settings.creatorApi = { baseUrl: "", model: "" });
+    const card = main.createDiv({ cls: "mal-cos-card mal-cos-settings" });
+    card.createDiv({ cls: "mal-cos-card-label", text: "接口设置" });
+    card.createDiv({ cls: "mal-cos-hint", text: "任意 OpenAI 兼容接口都可以：地址填到 /v1 为止，例如 https://api.deepseek.com/v1。API Key 只保存在本机 Obsidian 本地存储，不写入 data.json。" });
+    const bind = setter => async v => {
+      setter(v.trim());
+      await this.plugin.saveSettings();
+    };
+    new Setting(card).setName("接口地址").setDesc("不带 /chat/completions")
+      .addText(t => t.setPlaceholder("https://api.deepseek.com/v1").setValue(api.baseUrl || "").onChange(bind(v => { api.baseUrl = v; })));
+    new Setting(card).setName("API Key").setDesc("仅保存在本机，不写入仓库")
+      .addText(t => {
+        t.inputEl.type = "password";
+        t.setPlaceholder("sk-...").setValue(creatorGetKey(this.plugin)).onChange(v => creatorSetKey(this.plugin, v.trim()));
+      });
+    new Setting(card).setName("模型").setDesc("如 deepseek-chat / qwen-plus / gpt-4o-mini")
+      .addText(t => t.setPlaceholder("deepseek-chat").setValue(api.model || "").onChange(bind(v => { api.model = v; })));
+
+    const row = card.createDiv({ cls: "mal-cos-actions" });
+    const test = row.createEl("button", { cls: "mal-cos-ghost", text: "测试连接" });
+    test.addEventListener("click", async () => {
+      test.setText("测试中…");
+      try {
+        const out = await creatorChat(this.plugin, [{ role: "user", content: "只回复两个字：可用" }], { temperature: 0 });
+        new Notice(`连接正常：${out.slice(0, 20)}`);
+      } catch (error) {
+        new Notice(`连接失败：${error.message || error}`, 8000);
+      } finally {
+        test.setText("测试连接");
+      }
+    });
+    const reset = row.createEl("button", { cls: "mal-cos-ghost", text: "清空历史" });
+    reset.addEventListener("click", async () => {
+      this.plugin.settings.creatorHistory = [];
+      await this.plugin.saveSettings();
+      new Notice("历史记录已清空");
+      this.render();
+    });
+  }
+}
+
 // ---- 快速启动面板（类 Spotlight） ----
 class QuickLaunchModal {
   constructor(plugin) {
@@ -4889,6 +5280,23 @@ module.exports = class MacAppLauncherPlugin extends Plugin {
       autoLaunchSceneId: typeof loaded.autoLaunchSceneId === "string" ? loaded.autoLaunchSceneId : "",
       logToDailyNote: loaded.logToDailyNote === true,
       canvasExecuteEnabled: loaded.canvasExecuteEnabled !== false,
+      // 创作者工作台：OpenAI 兼容接口配置（API Key 存本地存储）与改写历史
+      creatorApi: (() => {
+        const api = loaded.creatorApi && typeof loaded.creatorApi === "object" ? loaded.creatorApi : {};
+        return {
+          baseUrl: typeof api.baseUrl === "string" && api.baseUrl.trim() ? api.baseUrl.trim() : "https://api.deepseek.com/v1",
+          model: typeof api.model === "string" && api.model.trim() ? api.model.trim() : "deepseek-chat"
+        };
+      })(),
+      creatorHistory: Array.isArray(loaded.creatorHistory)
+        ? loaded.creatorHistory.filter(h => h && typeof h === "object").slice(0, 20).map(h => ({
+            id: String(h.id || crypto.randomBytes(6).toString("hex")),
+            tool: String(h.tool || "polish"),
+            input: String(h.input || "").slice(0, 4000),
+            output: String(h.output || "").slice(0, 4000),
+            createdAt: String(h.createdAt || "")
+          }))
+        : [],
       // 自定义文件关联规则：扩展名 → 指定应用，优先级高于内置分类推荐
       fileRules: Array.isArray(loaded.fileRules)
         ? loaded.fileRules.filter(r => r && r.ext && r.appId).map(r => ({
@@ -5016,8 +5424,15 @@ module.exports = class MacAppLauncherPlugin extends Plugin {
     this.iconCache = new IconCache(300); // 图标内存缓存，LRU 淘汰
 
     this.registerView(VIEW_TYPE, leaf => new MacAppLauncherView(leaf, this));
+    this.registerView(CREATOR_VIEW_TYPE, leaf => new CreatorWorkbenchView(leaf, this));
     this.addSettingTab(new MacAppLauncherSettingTab(this.app, this));
     this.addRibbonIcon("layout-grid", "打开 Mac 应用中心", () => this.activateView());
+    this.addRibbonIcon("sparkles", "打开创作者工作台", () => this.activateCreatorView());
+    this.addCommand({
+      id: "open-creator-workbench",
+      name: "打开创作者工作台",
+      callback: () => this.activateCreatorView()
+    });
     this.addCommand({
       id: "open-mac-app-launcher",
       name: "打开 Mac 应用中心",
@@ -6118,6 +6533,17 @@ module.exports = class MacAppLauncherPlugin extends Plugin {
     }
     const leaf = this.app.workspace.getLeaf("tab");
     await leaf.setViewState({ type: VIEW_TYPE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async activateCreatorView() {
+    const existing = this.app.workspace.getLeavesOfType(CREATOR_VIEW_TYPE);
+    if (existing.length) {
+      this.app.workspace.revealLeaf(existing[0]);
+      return;
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.setViewState({ type: CREATOR_VIEW_TYPE, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
 
