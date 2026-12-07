@@ -321,6 +321,7 @@ const SCHEMA_VERSION = 4; // 配置结构版本：4 = 安全迁移、应用关�
 
 // 关于页内置更新日志（发版时同步精简版，完整版见 GitHub CHANGELOG）
 const ABOUT_CHANGELOG = [
+  { version: "1.35.2", changes: ["编辑力度三档：严格保真 / 轻度润色 / 深度改写", "改写前锁定 Markdown 结构，返回后自动还原", "支持选择库内文章，可写回原文件（写前核对原文）", "结果可另存为草稿笔记，设置里可改落点"] },
   { version: "1.35.1", changes: ["移除首页创作者工作台大面板，首页恢复三栏工作区", "右侧广告位顶部新增创作者工作台入口卡，点击打开独立标签页"] },
   { version: "1.35.0", changes: ["新增「创作者工作台」独立标签页：左导航 + 编辑区", "接入 OpenAI 兼容接口，AI 去味 / 标题优化 / 平台适配 / 质量复核真实执行", "改写历史本地保留最近 20 条，可载入与删除", "API Key 只存本机本地存储，不写入 data.json"] },
   { version: "1.34.0", changes: ["首页新增创作者工作台面板，深色宇宙风","聚合内容生产、内容优化、灵感库与社群入口，点击直达对应工具","面板四栏自适应，窄屏自动折为 2 栏 / 1 栏"] },
@@ -2077,36 +2078,34 @@ class MacAppLauncherView extends ItemView {
     new CustomEntryModal(this.app, this.plugin, group, () => this.render()).open();
   }
 
-  // 右侧广告位：两行一列，每个只含图片 + 网址链接；顶部固定创作者工作台入口
+  // 右侧广告位：两格一列；第一格固定为创作者工作台入口，第二格为第一个广告
   renderAdSlots(col) {
-    const ads = (this.plugin.settings.adSlots || []).slice(0, 2);
+    const ads = this.plugin.settings.adSlots || [];
     const list = col.createDiv({ cls: "mal-ad-list" });
-    const entry = list.createDiv({ cls: "mal-creator-entry", attr: { title: "打开创作者工作台" } });
+    const entry = list.createDiv({ cls: "mal-ad-slot mal-creator-entry", attr: { title: "打开创作者工作台" } });
     entry.createDiv({ cls: "mal-creator-entry-icon", text: "🌌" });
-    const entryText = entry.createDiv({ cls: "mal-creator-entry-text" });
-    entryText.createDiv({ cls: "mal-creator-entry-title", text: "创作者工作台" });
-    entryText.createDiv({ cls: "mal-creator-entry-desc", text: "去味 · 标题 · 平台适配" });
+    entry.createDiv({ cls: "mal-creator-entry-title", text: "创作者工作台" });
+    entry.createDiv({ cls: "mal-creator-entry-desc", text: "去味 · 标题 · 平台适配" });
     entry.addEventListener("click", () => this.plugin.activateCreatorView());
-    for (let i = 0; i < 2; i++) {
-      const ad = ads[i];
-      if (ad && (ad.image || ad.url)) {
-        const slot = list.createDiv({ cls: "mal-ad-slot" });
-        if (ad.image) slot.createEl("img", { cls: "mal-ad-img", attr: { src: ad.image } });
-        slot.setAttribute("title", ad.url ? ad.url : "点击编辑广告位");
-        slot.addEventListener("click", () => {
-          if (ad.url) openExternalUrl(ad.url);
-          else this.openAdEditor();
-        });
-        slot.addEventListener("contextmenu", event => {
-          event.preventDefault();
-          this.openAdEditor();
-        });
-      } else {
-        const slot = list.createDiv({ cls: "mal-ad-slot mal-ad-empty" });
-        slot.createDiv({ cls: "mal-entry-plus", text: "+" });
-        slot.setAttribute("title", "添加广告");
-        slot.addEventListener("click", () => this.openAdEditor());
-      }
+
+    const ad = ads[0];
+    if (ad && (ad.image || ad.url)) {
+      const slot = list.createDiv({ cls: "mal-ad-slot" });
+      if (ad.image) slot.createEl("img", { cls: "mal-ad-img", attr: { src: ad.image } });
+      slot.setAttribute("title", ad.url ? ad.url : "点击编辑广告位");
+      slot.addEventListener("click", () => {
+        if (ad.url) openExternalUrl(ad.url);
+        else this.openAdEditor();
+      });
+      slot.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        this.openAdEditor();
+      });
+    } else {
+      const slot = list.createDiv({ cls: "mal-ad-slot mal-ad-empty" });
+      slot.createDiv({ cls: "mal-entry-plus", text: "+" });
+      slot.setAttribute("title", "添加广告");
+      slot.addEventListener("click", () => this.openAdEditor());
     }
   }
 
@@ -3925,6 +3924,7 @@ const CREATOR_META = {
 };
 
 const CREATOR_PLATFORMS = ["小红书", "公众号", "贴图号"];
+const CREATOR_MODES = ["严格保真", "轻度润色", "深度改写"];
 const CREATOR_SAMPLE = "不少企业开始关注数字化转型。数字化转型并不只是引入新系统，还涉及组织协作、业务流程和员工使用习惯。企业需要结合自身情况安排投入，不能只看技术本身。";
 
 const CREATOR_SYSTEM = {
@@ -3949,6 +3949,29 @@ function creatorSetKey(plugin, value) {
   } catch (error) {
     console.warn("[Mac App Launcher] Save creator API key failed", error);
   }
+}
+
+// 改写前锁定 Markdown 结构，避免模型破坏 frontmatter / 代码块 / 双链 / 标签 / 公式
+function creatorProtectMarkdown(source) {
+  const items = [];
+  const lock = value => {
+    const token = `⟦LOCK_${items.length}⟧`;
+    items.push({ token, value });
+    return token;
+  };
+  let text = String(source || "");
+  text = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, m => lock(m));
+  text = text.replace(/```[\s\S]*?```/g, m => lock(m));
+  text = text.replace(/`[^`\n]+`/g, m => lock(m));
+  text = text.replace(/!?\[\[[^\]]+\]\]/g, m => lock(m));
+  text = text.replace(/!?\[[^\]]*\]\([^)\n]+\)/g, m => lock(m));
+  text = text.replace(/\$[^$\n]+\$/g, m => lock(m));
+  text = text.replace(/(^|\s)#[^\s#]{1,40}/g, m => lock(m));
+  return {
+    text,
+    hasLocks: items.length > 0,
+    restore: output => items.reduce((acc, item) => acc.split(item.token).join(item.value), String(output || ""))
+  };
 }
 
 // 调用 OpenAI 兼容接口：/chat/completions，只取第一条回复
@@ -3980,6 +4003,50 @@ async function creatorChat(plugin, messages, options = {}) {
   return String(text).trim();
 }
 
+class CreatorFilePickerModal extends Modal {
+  constructor(app, onPick) {
+    super(app);
+    this.onPick = onPick;
+    this.query = "";
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass("mal-cos-picker");
+    contentEl.createEl("h3", { text: "选择库内文章" });
+    const input = contentEl.createEl("input", { cls: "mal-cos-picker-input", attr: { placeholder: "搜索文件名或路径…" } });
+    const list = contentEl.createDiv({ cls: "mal-cos-picker-list" });
+    const render = () => {
+      list.empty();
+      const q = this.query.trim().toLocaleLowerCase();
+      const files = this.app.vault.getMarkdownFiles()
+        .filter(file => !q || file.path.toLocaleLowerCase().includes(q))
+        .sort((a, b) => (b.stat?.mtime || 0) - (a.stat?.mtime || 0))
+        .slice(0, 60);
+      if (!files.length) list.createDiv({ cls: "mal-cos-empty", text: "没有匹配的文件" });
+      for (const file of files) {
+        const row = list.createDiv({ cls: "mal-cos-picker-row" });
+        row.createDiv({ cls: "mal-cos-picker-name", text: file.basename });
+        row.createDiv({ cls: "mal-cos-picker-path", text: file.path });
+        row.addEventListener("click", () => {
+          this.onPick(file);
+          this.close();
+        });
+      }
+    };
+    input.addEventListener("input", () => {
+      this.query = input.value;
+      render();
+    });
+    render();
+    input.focus();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
 class CreatorWorkbenchView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -3988,6 +4055,9 @@ class CreatorWorkbenchView extends ItemView {
     this.input = "";
     this.results = {};
     this.platform = CREATOR_PLATFORMS[0];
+    this.editMode = "严格保真";
+    this.sourcePath = "";
+    this.sourceText = "";
     this.busy = false;
     this.error = "";
   }
@@ -4094,13 +4164,23 @@ class CreatorWorkbenchView extends ItemView {
         box.createDiv({ cls: "mal-cos-principle-desc", text: item.desc });
       }
     }
-    if (this.mode === "platform") {
-      const chips = main.createDiv({ cls: "mal-cos-chips" });
-      chips.createSpan({ cls: "mal-cos-chips-label", text: "目标平台" });
-      for (const name of CREATOR_PLATFORMS) {
-        const chip = chips.createSpan({ cls: "mal-cos-chip", text: name });
-        if (name === this.platform) chip.addClass("is-active");
-        chip.addEventListener("click", () => { this.platform = name; this.render(); });
+    const hasPlatform = this.mode === "platform";
+    if (hasPlatform || this.mode === "polish") {
+      const bar = main.createDiv({ cls: "mal-cos-chips mal-cos-chips-bar" });
+      if (hasPlatform) {
+        bar.createSpan({ cls: "mal-cos-chips-label", text: "平台" });
+        for (const name of CREATOR_PLATFORMS) {
+          const chip = bar.createSpan({ cls: "mal-cos-chip", text: name });
+          if (name === this.platform) chip.addClass("is-active");
+          chip.addEventListener("click", () => { this.platform = name; this.render(); });
+        }
+        bar.createDiv({ cls: "mal-cos-chips-sep" });
+      }
+      bar.createSpan({ cls: "mal-cos-chips-label", text: "力度" });
+      for (const name of CREATOR_MODES) {
+        const chip = bar.createSpan({ cls: "mal-cos-chip", text: name });
+        if (name === this.editMode) chip.addClass("is-active");
+        chip.addEventListener("click", () => { this.editMode = name; this.render(); });
       }
     }
     const inputCard = main.createDiv({ cls: "mal-cos-card" });
@@ -4108,6 +4188,7 @@ class CreatorWorkbenchView extends ItemView {
     head.createSpan({ cls: "mal-cos-card-label", text: meta.input });
     head.createSpan({ cls: "mal-cos-pill", text: "编辑工作区" });
     inputCard.createDiv({ cls: "mal-cos-hint", text: meta.hint });
+    if (this.sourcePath) inputCard.createDiv({ cls: "mal-cos-source", text: `来源：${this.sourcePath}` });
     const ta = inputCard.createEl("textarea", { cls: "mal-cos-textarea" });
     ta.value = this.input;
     ta.setAttribute("placeholder", "把要处理的文字粘贴到这里…");
@@ -4115,10 +4196,31 @@ class CreatorWorkbenchView extends ItemView {
     const count = foot.createSpan({ cls: "mal-cos-count", text: `${this.input.length} 字符 · 本地编辑区` });
     const countTools = foot.createDiv({ cls: "mal-cos-count-tools" });
     const sample = countTools.createSpan({ cls: "mal-cos-link", text: "示例文章" });
+    const pick = countTools.createSpan({ cls: "mal-cos-link", text: "选择库内文章" });
+    const fromNote = countTools.createSpan({ cls: "mal-cos-link", text: "读取当前笔记" });
     const clear = countTools.createSpan({ cls: "mal-cos-link", text: "清空" });
     ta.addEventListener("input", () => { this.input = ta.value; count.setText(`${ta.value.length} 字符 · 本地编辑区`); });
     sample.addEventListener("click", () => { this.input = CREATOR_SAMPLE; this.render(); });
-    clear.addEventListener("click", () => { this.input = ""; this.render(); });
+    pick.addEventListener("click", () => {
+      new CreatorFilePickerModal(this.app, async file => {
+        this.input = await this.app.vault.read(file);
+        this.sourcePath = file.path;
+        this.sourceText = this.input;
+        this.render();
+      }).open();
+    });
+    fromNote.addEventListener("click", async () => {
+      const file = this.app.workspace.getActiveFile();
+      if (!file || file.extension !== "md") {
+        new Notice("当前没有打开 Markdown 笔记");
+        return;
+      }
+      this.input = await this.app.vault.read(file);
+      this.sourcePath = file.path;
+      this.sourceText = this.input;
+      this.render();
+    });
+    clear.addEventListener("click", () => { this.input = ""; this.sourcePath = ""; this.sourceText = ""; this.render(); });
 
     const actions = main.createDiv({ cls: "mal-cos-actions" });
     const runBtn = actions.createEl("button", { cls: "mal-cos-run", text: this.busy ? "处理中…" : meta.run });
@@ -4159,7 +4261,14 @@ class CreatorWorkbenchView extends ItemView {
     card.createDiv({ cls: "mal-cos-out-body", text });
     const foot = card.createDiv({ cls: "mal-cos-out-foot" });
     foot.createSpan({ cls: "mal-cos-count", text: `${text.length} 字符` });
-    const use = foot.createSpan({ cls: "mal-cos-link", text: "送去质量复核" });
+    const footTools = foot.createDiv({ cls: "mal-cos-count-tools" });
+    if (this.sourcePath) {
+      const back = footTools.createSpan({ cls: "mal-cos-link mal-danger-text", text: "写回原文件" });
+      back.addEventListener("click", () => this.writeBack(text));
+    }
+    const save = footTools.createSpan({ cls: "mal-cos-link", text: "存为草稿笔记" });
+    save.addEventListener("click", () => this.saveDraft(text));
+    const use = footTools.createSpan({ cls: "mal-cos-link", text: "送去质量复核" });
     use.addEventListener("click", () => {
       this.input = text;
       this.mode = "review";
@@ -4188,16 +4297,24 @@ class CreatorWorkbenchView extends ItemView {
     this.busy = true;
     this.error = "";
     this.render();
-    const system = this.mode === "platform"
+    const rewrite = this.mode === "polish" || this.mode === "platform";
+    const guarded = rewrite ? creatorProtectMarkdown(text) : { text, restore: value => value };
+    const modeRule = this.editMode === "严格保真"
+      ? "编辑力度：严格保真。不得新增、删除或改变事实、数字、日期、人物、机构、引用、因果与结论力度，只改表达。"
+      : this.editMode === "轻度润色"
+        ? "编辑力度：轻度润色。可调整句式与用词、小幅重组段落，事实与信息量保持不变。"
+        : "编辑力度：深度改写。可重写结构与表达，但不得新增原文没有的事实或数据。";
+    const base = this.mode === "platform"
       ? `${CREATOR_SYSTEM.platform}\n本次目标平台：${this.platform}。`
       : CREATOR_SYSTEM[this.mode];
+    const system = base + (rewrite ? `\n${modeRule}\n原文中的 ⟦LOCK_n⟧ 占位符必须原样保留，且每个只出现一次。` : "");
     try {
       const out = await creatorChat(this.plugin, [
         { role: "system", content: system },
-        { role: "user", content: text }
-      ], { temperature: this.mode === "polish" ? 0.8 : 0.5 });
-      this.results[this.mode] = out;
-      await this.pushHistory(this.mode, text, out);
+        { role: "user", content: guarded.text }
+      ], { temperature: this.editMode === "严格保真" ? 0.2 : this.editMode === "轻度润色" ? 0.45 : 0.65 });
+      this.results[this.mode] = guarded.restore(out);
+      await this.pushHistory(this.mode, text, this.results[this.mode]);
     } catch (error) {
       this.error = String(error && error.message ? error.message : error);
     } finally {
@@ -4205,6 +4322,43 @@ class CreatorWorkbenchView extends ItemView {
       this.render();
     }
   }
+  async saveDraft(text) {
+    const folder = (this.plugin.settings.creatorApi || {}).draftFolder || "05 输出/草稿";
+    try {
+      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
+      const now = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+      let path = `${folder}/改写稿 ${stamp}.md`;
+      if (this.app.vault.getAbstractFileByPath(path)) path = `${folder}/改写稿 ${stamp}-${crypto.randomBytes(2).toString("hex")}.md`;
+      await this.app.vault.create(path, text);
+      new Notice(`已保存草稿：${path}`);
+    } catch (error) {
+      new Notice(`保存失败：${error.message || error}`, 8000);
+    }
+  }
+
+  async writeBack(text) {
+    const file = this.app.vault.getAbstractFileByPath(this.sourcePath);
+    if (!file || file.extension !== "md") {
+      new Notice("源文件已不存在，请重新选择");
+      return;
+    }
+    try {
+      const current = await this.app.vault.read(file);
+      if (this.sourceText && current !== this.sourceText) {
+        new Notice("原文已被改动，已阻止覆盖。请重新读取后再试。", 8000);
+        return;
+      }
+      if (!window.confirm(`用改写稿替换原文？\n\n${this.sourcePath}`)) return;
+      await this.app.vault.modify(file, text);
+      this.sourceText = text;
+      new Notice(`已写回：${this.sourcePath}`);
+    } catch (error) {
+      new Notice(`写回失败：${error.message || error}`, 8000);
+    }
+  }
+
   async pushHistory(tool, input, output) {
     const list = Array.isArray(this.plugin.settings.creatorHistory) ? this.plugin.settings.creatorHistory : [];
     const now = new Date();
@@ -4268,6 +4422,8 @@ class CreatorWorkbenchView extends ItemView {
       });
     new Setting(card).setName("模型").setDesc("如 deepseek-chat / qwen-plus / gpt-4o-mini")
       .addText(t => t.setPlaceholder("deepseek-chat").setValue(api.model || "").onChange(bind(v => { api.model = v; })));
+    new Setting(card).setName("草稿文件夹").setDesc("「存为草稿笔记」的落点，不存在会自动创建")
+      .addText(t => t.setPlaceholder("05 输出/草稿").setValue(api.draftFolder || "").onChange(bind(v => { api.draftFolder = v; })));
 
     const row = card.createDiv({ cls: "mal-cos-actions" });
     const test = row.createEl("button", { cls: "mal-cos-ghost", text: "测试连接" });
@@ -5212,7 +5368,8 @@ module.exports = class MacAppLauncherPlugin extends Plugin {
         const api = loaded.creatorApi && typeof loaded.creatorApi === "object" ? loaded.creatorApi : {};
         return {
           baseUrl: typeof api.baseUrl === "string" && api.baseUrl.trim() ? api.baseUrl.trim() : "https://api.deepseek.com/v1",
-          model: typeof api.model === "string" && api.model.trim() ? api.model.trim() : "deepseek-chat"
+          model: typeof api.model === "string" && api.model.trim() ? api.model.trim() : "deepseek-chat",
+          draftFolder: typeof api.draftFolder === "string" && api.draftFolder.trim() ? api.draftFolder.trim() : "05 输出/草稿"
         };
       })(),
       creatorHistory: Array.isArray(loaded.creatorHistory)
