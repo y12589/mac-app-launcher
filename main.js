@@ -321,6 +321,7 @@ const SCHEMA_VERSION = 4; // 配置结构版本：4 = 安全迁移、应用关�
 
 // 关于页内置更新日志（发版时同步精简版，完整版见 GitHub CHANGELOG）
 const ABOUT_CHANGELOG = [
+  { version: "1.35.1", changes: ["移除首页创作者工作台大面板，首页恢复三栏工作区", "右侧广告位顶部新增创作者工作台入口卡，点击打开独立标签页"] },
   { version: "1.35.0", changes: ["新增「创作者工作台」独立标签页：左导航 + 编辑区", "接入 OpenAI 兼容接口，AI 去味 / 标题优化 / 平台适配 / 质量复核真实执行", "改写历史本地保留最近 20 条，可载入与删除", "API Key 只存本机本地存储，不写入 data.json"] },
   { version: "1.34.0", changes: ["首页新增创作者工作台面板，深色宇宙风","聚合内容生产、内容优化、灵感库与社群入口，点击直达对应工具","面板四栏自适应，窄屏自动折为 2 栏 / 1 栏"] },
   { version: "1.30.0", changes: ["首页重构：顶部仅显示最多 8 个常用应用，算力福利卡册成为首页主体", "首页搜索同时匹配应用与福利卡片", "移除应用笔记、关联知识、反向链接与应用资料 Bases 入口；不删除既有笔记文件及 notePath 历史字段", "不新增或删除持久化字段，保留旧首页布局配置与全部领取记录", "打开客户端/网页仍不自动打卡，领取必须人工确认"] },
@@ -2076,10 +2077,16 @@ class MacAppLauncherView extends ItemView {
     new CustomEntryModal(this.app, this.plugin, group, () => this.render()).open();
   }
 
-  // 右侧广告位：两行一列，每个只含图片 + 网址链接
+  // 右侧广告位：两行一列，每个只含图片 + 网址链接；顶部固定创作者工作台入口
   renderAdSlots(col) {
     const ads = (this.plugin.settings.adSlots || []).slice(0, 2);
     const list = col.createDiv({ cls: "mal-ad-list" });
+    const entry = list.createDiv({ cls: "mal-creator-entry", attr: { title: "打开创作者工作台" } });
+    entry.createDiv({ cls: "mal-creator-entry-icon", text: "🌌" });
+    const entryText = entry.createDiv({ cls: "mal-creator-entry-text" });
+    entryText.createDiv({ cls: "mal-creator-entry-title", text: "创作者工作台" });
+    entryText.createDiv({ cls: "mal-creator-entry-desc", text: "去味 · 标题 · 平台适配" });
+    entry.addEventListener("click", () => this.plugin.activateCreatorView());
     for (let i = 0; i < 2; i++) {
       const ad = ads[i];
       if (ad && (ad.image || ad.url)) {
@@ -2762,89 +2769,10 @@ class MacAppLauncherView extends ItemView {
     if (this.detailAppId) this.renderDetailPanel(body);
   }
 
-  // 创作者工作台：对标「宇宙第一工作台 Creator OS」，把内容生产、优化与灵感库入口聚合到首页
-  renderCreatorWorkbench(body) {
-    const site = "https://yuzoudiyigongzuotai.cn";
-    const groups = [
-      {
-        title: "内容生产",
-        icon: "🛠",
-        tools: [
-          { title: "贴图号", desc: "把想法做成一组图", icon: "🧩", url: `${site}/tie-tu` },
-          { title: "爆文转贴图", desc: "文章转成贴图内容", icon: "📄", url: `${site}/article-visual` },
-          { title: "一键生图", desc: "提示词直接出一张图", icon: "🖼", url: `${site}/one-click-image` }
-        ]
-      },
-      {
-        title: "内容优化",
-        icon: "✨",
-        tools: [
-          { title: "一键去AI", desc: "去掉 AI 味，更像人写", icon: "🪄", url: `${site}/remove-ai-flavor` },
-          { title: "爆款贴图复刻", desc: "拆解参考图做成自己的", icon: "🔁", url: `${site}/viral-remix` }
-        ]
-      },
-      {
-        title: "灵感库",
-        icon: "💡",
-        tools: [
-          { title: "低粉爆文", desc: "小号跑出来的爆款", icon: "📈", url: `${site}/lowfans` },
-          { title: "低粉爆图", desc: "低粉爆图样本库", icon: "🧷", url: `${site}/image-board` },
-          { title: "选题灵感库", desc: "按赛道找选题", icon: "🗂", url: `${site}/topic-library` },
-          { title: "热点广场", desc: "免费 · 实时找灵感", icon: "🔥", url: `${site}/hotspots` }
-        ]
-      },
-      {
-        title: "社群",
-        icon: "🪐",
-        tools: [
-          { title: "核心股东群", desc: "新功能优先体验", icon: "👥", url: site }
-        ]
-      }
-    ];
-
-    const panel = body.createDiv({ cls: "mal-cw" });
-    const head = panel.createDiv({ cls: "mal-cw-head" });
-    const brand = head.createDiv({ cls: "mal-cw-brand" });
-    brand.createDiv({ cls: "mal-cw-logo", text: "🌌" });
-    const meta = brand.createDiv({ cls: "mal-cw-meta" });
-    meta.createDiv({ cls: "mal-cw-eyebrow", text: "CREATOR OS" });
-    meta.createDiv({ cls: "mal-cw-title", text: "创作者工作台" });
-    meta.createDiv({ cls: "mal-cw-tagline", text: "你的想法，不必止于想想" });
-    const actions = head.createDiv({ cls: "mal-cw-actions" });
-    const openBtn = actions.createEl("button", { cls: "mal-cw-cta mal-cw-cta-ghost", text: "打开工作台" });
-    openBtn.addEventListener("click", () => this.plugin.activateCreatorView());
-    const cta = actions.createEl("button", { cls: "mal-cw-cta", text: "从一个想法开始 ↗" });
-    cta.addEventListener("click", () => openExternalUrl(`${site}/tie-tu`));
-
-    const grid = panel.createDiv({ cls: "mal-cw-groups" });
-    for (const group of groups) {
-      const col = grid.createDiv({ cls: "mal-cw-group" });
-      const groupTitle = col.createDiv({ cls: "mal-cw-group-title" });
-      groupTitle.createSpan({ cls: "mal-cw-group-icon", text: group.icon });
-      groupTitle.createSpan({ text: group.title });
-      const list = col.createDiv({ cls: "mal-cw-tools" });
-      for (const tool of group.tools) {
-        const card = list.createDiv({ cls: "mal-cw-tool" });
-        card.createDiv({ cls: "mal-cw-tool-icon", text: tool.icon });
-        const text = card.createDiv({ cls: "mal-cw-tool-text" });
-        text.createDiv({ cls: "mal-cw-tool-title", text: tool.title });
-        text.createDiv({ cls: "mal-cw-tool-desc", text: tool.desc });
-        card.setAttribute("title", `${tool.title} · ${tool.url}`);
-        card.addEventListener("click", () => openExternalUrl(tool.url));
-      }
-    }
-
-    const foot = panel.createDiv({ cls: "mal-cw-foot" });
-    foot.createSpan({ cls: "mal-cw-foot-note", text: "对标 · 宇宙第一工作台 Creator OS" });
-    const link = foot.createSpan({ cls: "mal-cw-foot-link", text: "打开官网 ↗" });
-    link.addEventListener("click", () => openExternalUrl(site));
-  }
-
   // 传统顺序排列（搜索状态、或关闭自由布局时使用）
   renderClassicHome(body, selected, filteredSearch, term) {
     // 无搜索词：三栏工作区 + 下方完整卡册（与三栏等宽）
     if (!term) {
-      this.renderCreatorWorkbench(body);
       this.renderDashboard(body, selected);
       this.renderAlbum(body, "");
       return;
@@ -2883,7 +2811,6 @@ class MacAppLauncherView extends ItemView {
   // autoHeight：模块高度按内容实际高度贴合，不留空白
   buildHomeModules(selected, filteredSearch) {
     const defs = [];
-    defs.push({ id: "creator", w: 12, h: 8, autoHeight: true, render: target => this.renderCreatorWorkbench(target) });
     if (this.plugin.settings.showActivityCalendar !== false) {
       defs.push({ id: "dashboard", w: 12, h: 6, autoHeight: true, render: target => this.renderDashboard(target, selected) });
     }
